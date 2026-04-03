@@ -109,30 +109,18 @@
     <!-- Last Result -->
     <div>
       <div class="section-label mb-2">Last Result</div>
-      <div class="match-card">
-        <div style="flex:1;">
-          <div class="match-meta">Premier League · Mar 21, 2026</div>
-          <div class="match-teams">
-            <div class="match-team home" style="color:var(--city-blue);">Man City</div>
-            <div class="match-score">— vs —</div>
-            <div class="match-team away">Crystal Palace</div>
-          </div>
-          <p style="font-size:0.8rem;color:var(--text-muted);margin-top:0.5rem;">Result data — check mancity.com for the latest score.</p>
+      <div class="match-card" id="last-result-card">
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:80px;">
+          <div style="color:var(--text-muted);font-size:0.85rem;">Loading...</div>
         </div>
       </div>
     </div>
     <!-- Upcoming -->
     <div>
       <div class="section-label mb-2">Upcoming Fixture</div>
-      <div class="match-card">
-        <div style="flex:1;">
-          <div class="match-meta">Premier League · Apr 2026</div>
-          <div class="match-teams">
-            <div class="match-team home" style="color:var(--city-blue);">Man City</div>
-            <div class="match-score" style="font-size:1rem;padding:0.5rem;">TBC</div>
-            <div class="match-team away">TBC</div>
-          </div>
-          <p style="font-size:0.8rem;color:var(--text-muted);margin-top:0.5rem;">Check <a href="https://www.mancity.com/fixtures/mens" target="_blank">mancity.com</a> for full fixture list.</p>
+      <div class="match-card" id="next-match-card">
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:80px;">
+          <div style="color:var(--text-muted);font-size:0.85rem;">Loading...</div>
         </div>
       </div>
     </div>
@@ -271,6 +259,93 @@
 function toggleNav() {
   document.getElementById('navLinks').classList.toggle('open');
 }
+
+// ── Match data from TheSportsDB ──────────────────────────────────────────────
+const CITY_ID = '133613';
+const API = 'https://www.thesportsdb.com/api/v1/json/3';
+
+function fmtDate(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr + 'T00:00:00');
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function cityColor(team) {
+  return team && team.toLowerCase().includes('manchester city') ? 'var(--city-blue)' : 'inherit';
+}
+
+function renderMatch(card, { meta, home, away, score, note, noteHref }) {
+  card.innerHTML = `
+    <div style="flex:1;">
+      <div class="match-meta">${meta}</div>
+      <div class="match-teams">
+        <div class="match-team home" style="color:${cityColor(home)}">${home}</div>
+        <div class="match-score">${score}</div>
+        <div class="match-team away" style="color:${cityColor(away)}">${away}</div>
+      </div>
+      ${note ? `<p style="font-size:0.8rem;color:var(--text-muted);margin-top:0.5rem;">${noteHref ? `<a href="${noteHref}" target="_blank" style="color:var(--text-muted)">${note}</a>` : note}</p>` : ''}
+    </div>`;
+}
+
+function renderError(card, msg) {
+  card.innerHTML = `<div style="flex:1;color:var(--text-muted);font-size:0.85rem;">${msg}</div>`;
+}
+
+async function loadLastResult() {
+  const card = document.getElementById('last-result-card');
+  try {
+    const res = await fetch(`${API}/eventslast.php?id=${CITY_ID}`);
+    const data = await res.json();
+    const e = data.results && data.results[0];
+    if (!e) { renderError(card, 'No recent result found.'); return; }
+
+    const scored = e.intHomeScore !== null && e.intHomeScore !== '';
+    const score = scored
+      ? `<span style="font-weight:900;font-size:1.3rem;">${e.intHomeScore} – ${e.intAwayScore}</span>`
+      : (e.strStatus === 'Match Postponed' ? '<span style="font-size:0.85rem;color:#e07070;">Postponed</span>' : '— vs —');
+
+    renderMatch(card, {
+      meta: `${e.strLeague} · ${fmtDate(e.dateEvent)}`,
+      home: e.strHomeTeam,
+      away: e.strAwayTeam,
+      score,
+    });
+  } catch {
+    renderError(card, 'Could not load result. <a href="https://www.mancity.com/fixtures/mens" target="_blank" style="color:var(--text-muted)">Check mancity.com</a>');
+  }
+}
+
+async function loadNextMatch() {
+  const card = document.getElementById('next-match-card');
+  try {
+    const res = await fetch(`${API}/eventsnext.php?id=${CITY_ID}`);
+    const data = await res.json();
+    const events = (data.events || []).filter(e =>
+      e.strHomeTeam.toLowerCase().includes('manchester city') ||
+      e.strAwayTeam.toLowerCase().includes('manchester city')
+    );
+    const e = events[0];
+    if (!e) {
+      renderError(card, 'No upcoming fixture found. <a href="https://www.mancity.com/fixtures/mens" target="_blank" style="color:var(--text-muted)">Check mancity.com</a>');
+      return;
+    }
+
+    const time = e.strTime ? ' · ' + e.strTime.slice(0, 5) : '';
+    renderMatch(card, {
+      meta: `${e.strLeague} · ${fmtDate(e.dateEvent)}${time}`,
+      home: e.strHomeTeam,
+      away: e.strAwayTeam,
+      score: '<span style="font-size:1rem;padding:0.5rem;">vs</span>',
+      note: 'mancity.com',
+      noteHref: 'https://www.mancity.com/fixtures/mens',
+    });
+  } catch {
+    renderError(card, 'Could not load fixture. <a href="https://www.mancity.com/fixtures/mens" target="_blank" style="color:var(--text-muted)">Check mancity.com</a>');
+  }
+}
+
+loadLastResult();
+loadNextMatch();
 </script>
 </body>
 </html>
